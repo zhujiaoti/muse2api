@@ -8,6 +8,10 @@ from dataclasses import dataclass, field
 _DEFAULT_BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
+# An explicit deployment key wins; Compose also passes an empty value by default.
+API_KEY_FROM_ENV = bool(os.environ.get("MUSE2API_KEY", "").strip())
+
+
 def _load_dotenv():
     """自动加载项目根目录下的 .env 文件（不覆盖已存在的系统环境变量）。"""
     base = os.environ.get("MUSE2API_HOME") or _DEFAULT_BASE_DIR
@@ -23,7 +27,7 @@ def _load_dotenv():
                 k, v = s.split("=", 1)
                 k = k.strip()
                 v = v.strip().strip("'\"")
-                if k and k not in os.environ:
+                if k and (k not in os.environ or (k == "MUSE2API_KEY" and not API_KEY_FROM_ENV)):
                     os.environ[k] = v
     except OSError:
         pass
@@ -87,7 +91,7 @@ class Config:
                                                   "muse2api-profiles")))
 
     # 鉴权
-    api_key: str = field(default_factory=lambda: _env("MUSE2API_KEY", ""))
+    api_key: str = field(default_factory=lambda: _env("MUSE2API_KEY", "").strip())
 
     # 对外地址（管理页面显示「接入地址」用；留空则页面用当前域名兜底）
     public_base: str = field(
@@ -119,11 +123,24 @@ class Config:
     tool_protocol: bool = field(
         default_factory=lambda: _env("MUSE2API_TOOL_PROTOCOL", "0").strip() != "0")
 
+    # 用量估算（默认关闭）。muse.ai 网页不返回 token 数，所以 usage 默认全是 0。
+    # 设 MUSE2API_ESTIMATE_USAGE=1 后，对话类接口（/v1/chat/completions、/v1/responses、/v1/messages）
+    # 按字符粗估 token：CJK 字符每字算 1，其余每 4 个字符算 1；响应头带
+    # X-Muse2api-Usage: estimated，提醒下游这是估算值，不是上游计量。
+    estimate_usage: bool = field(
+        default_factory=lambda: _env("MUSE2API_ESTIMATE_USAGE", "0").strip() == "1")
+
     # 保活设置：是否对已禁用的账号执行自动保活，**默认关闭**。
     # 开启后，被管理员在后台手动禁用的账号仍会由后台守护进程执行自动保活与 VM 唤醒，
     # 保持会话活性不失效，但依然不会参与正常业务生图、生视频与对话轮转调度。
     keepalive_disabled_accounts: bool = field(
         default_factory=lambda: _env("MUSE2API_KEEPALIVE_DISABLED_ACCOUNTS", "0").strip() != "0")
+
+    # 存储清理：临时下载目录默认保留 2 小时；历史媒体默认 0（永久保留，可按天数开启自动清理）
+    download_temp_ttl: int = field(
+        default_factory=lambda: max(600, int(_env("MUSE2API_DOWNLOAD_TEMP_TTL", "7200"))))
+    media_retention_days: int = field(
+        default_factory=lambda: max(0, int(_env("MUSE2API_MEDIA_RETENTION_DAYS", "0"))))
 
     @property
     def data_dir(self) -> str:

@@ -50,3 +50,34 @@ def test_live_upgrade_is_blocked_and_web_is_served(monkeypatch):
 def test_admin_does_not_trigger_live_upgrade():
     html = open('admin.html', encoding='utf-8').read()
     assert "api('/admin/update/upgrade'" not in html
+
+
+def test_existing_account_and_task_survive_video_history_migration(tmp_path):
+    """A v1.6.10 data directory remains readable when v1.6.20 seeds quota history."""
+    import json
+    import time
+    from types import SimpleNamespace
+
+    from store import Store
+
+    now = int(time.time())
+    account = {'id': 'old-account', 'label': 'existing account', 'enabled': True,
+               'cookies': {'hatch_sess': 'fixture-session', 'hatch_vml': 'fixture-vml'},
+               'cookies_exp': {'hatch_vml': now + 3600}, 'custom_note': 'preserve me'}
+    task = {'id': 'old-task', 'kind': 'video', 'account': 'old-account',
+            'status': 'completed', 'created_at': now - 60, 'updated_at': now - 5,
+            'prompt': 'existing task', 'result': {'url': '/v1/media/existing.mp4'}}
+    accounts_file = tmp_path / 'accounts.json'
+    tasks_file = tmp_path / 'tasks.json'
+    accounts_file.write_text(json.dumps([account]), encoding='utf-8')
+    tasks_file.write_text(json.dumps({'old-task': task}), encoding='utf-8')
+    cfg = SimpleNamespace(accounts_file=str(accounts_file), tasks_file=str(tasks_file))
+
+    migrated = Store(cfg)
+    saved_account = json.loads(accounts_file.read_text(encoding='utf-8'))[0]
+    assert saved_account['id'] == account['id']
+    assert saved_account['cookies'] == account['cookies']
+    assert saved_account['custom_note'] == account['custom_note']
+    assert saved_account['video_timestamps'] == [task['updated_at']]
+    assert migrated.get_task('old-task') == task
+    assert json.loads(tasks_file.read_text(encoding='utf-8'))['old-task'] == task

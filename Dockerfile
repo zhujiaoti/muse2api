@@ -9,14 +9,20 @@ ENV DEBIAN_FRONTEND=noninteractive \
     MUSE2API_CHROMIUM=/usr/bin/chromium \
     MUSE2API_CDP_PORT=19210
 
+ARG BUILD_SHA=
+ENV MUSE2API_BUILD_SHA=$BUILD_SHA
+LABEL org.opencontainers.image.revision=$BUILD_SHA
+
 WORKDIR /app
 
 # 安装 Chromium、中文字体与核心依赖
 RUN apt-get update && apt-get install -y --no-install-recommends \
     chromium \
+    ffmpeg \
     fonts-wqy-zenhei \
     fonts-freefont-ttf \
     procps \
+    tini \
     curl \
     git \
     ca-certificates \
@@ -27,7 +33,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # 复制代码与必要目录
-COPY admin.html web.html app.py cdp.py config.py engine.py store.py proxy.py version.json upstream-commit.txt ./
+COPY admin.html web.html app.py cdp.py config.py engine.py store.py proxy.py generation_timing.py thumbnails.py version.json upstream-commit.txt ./
 COPY deploy/ ./deploy/
 COPY extension/ ./extension/
 COPY tools/ ./tools/
@@ -35,8 +41,10 @@ COPY tools/ ./tools/
 # 创建持久化数据目录
 RUN mkdir -p /app/data/media /app/data/downloads /root/muse2api-profiles
 
-# Railway mounts /app/data using a persistent volume.
+ENV MUSE2API_DOCKER=1
+# Railway mounts /app/data using its persistent volume.
 
 EXPOSE 18610
 
+ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["python", "-m", "uvicorn", "app:app", "--host", "0.0.0.0", "--port", "18610"]
